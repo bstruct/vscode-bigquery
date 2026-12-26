@@ -3,7 +3,13 @@ import * as vscode from 'vscode';
 import { COMMAND_DOWNLOAD_CSV, COMMAND_DOWNLOAD_JSONL, COMMAND_RUN_QUERY, COMMAND_SERVICE_ACCOUNT_LOGIN } from '../../extensionCommands';
 import { LocalMemento } from './localMemento';
 
-suite('Extension Test Suite', async () => {
+// Needs a real GCP project: logs gcloud in with ./credentials.json and runs queries, including
+// INSERT and DELETE. Skipped unless BIGQUERY_TESTS is set.
+suite('Extension Test Suite', () => {
+	suiteSetup(function () {
+		if (!process.env.BIGQUERY_TESTS) { this.skip(); }
+	});
+
 	vscode.window.showInformationMessage('Start all tests.');
 
 	let globalState: LocalMemento = new LocalMemento();
