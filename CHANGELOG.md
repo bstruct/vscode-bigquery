@@ -4,6 +4,11 @@ All notable changes to the **BigQuery Data View** extension are documented here.
 
 ---
 
+## Unreleased
+
+- **Fix** - Triple-quoted strings (`"""` and `'''`) no longer break the syntax highlighting of the code that follows them (Issue #88).
+- **Fix** - Block comments (`/* */`) are now highlighted as comments.
+
 ## 0.6.1
 
 - **Fix** - Run Query could appear to do nothing after a window reload with a results panel left open (Issue #92). Closed panels are no longer reused, a panel that stopped responding is replaced, and restored panels without saved results show a message instead of staying on "Loading...".

@@ -142,29 +142,35 @@ export function tokenize(sql: string): Token[] {
 
         // ── backtick identifier  `…` ──
         if (ch === '`') {
+            const startLine = line;
             let value = '`';
             i++;
             while (i < sql.length && sql[i] !== '`') {
+                if (sql[i] === '\n') { line++; lineStart = i + 1; }
                 value += sql[i++];
             }
             value += '`';
             i++;
-            tokens.push({ type: 'backtick', value, line, startChar: colStart, endChar: colStart + value.length });
+            tokens.push({ type: 'backtick', value, line: startLine, startChar: colStart, endChar: colStart + value.length });
             continue;
         }
 
-        // ── single or double-quoted string ──
+        // ── string: single, double or triple-quoted (which can span several lines) ──
         if (ch === "'" || ch === '"') {
-            const quote = ch;
+            const startLine = line;
+            const quote = sql.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
             let value = quote;
-            i++;
-            while (i < sql.length && sql[i] !== quote) {
+            i += quote.length;
+            while (i < sql.length && !sql.startsWith(quote, i)) {
                 if (sql[i] === '\\') { value += sql[i++]; }   // escape
-                if (i < sql.length) { value += sql[i++]; }
+                if (i < sql.length) {
+                    if (sql[i] === '\n') { line++; lineStart = i + 1; }
+                    value += sql[i++];
+                }
             }
             value += quote;
-            i++;
-            tokens.push({ type: 'string', value, line, startChar: colStart, endChar: colStart + value.length });
+            i += quote.length;
+            tokens.push({ type: 'string', value, line: startLine, startChar: colStart, endChar: colStart + value.length });
             continue;
         }
 

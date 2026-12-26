@@ -37,11 +37,18 @@ export class BqsqlDocumentSemanticTokensProvider implements DocumentSemanticToke
             }
 
             if (tokenTypeName) {
-                const range = new Range(
-                    new Position(tok.line, tok.startChar),
-                    new Position(tok.line, tok.endChar),
-                );
-                builder.push(range, tokenTypeName, []);
+                // a semantic token can't span lines, so multi-line strings are split
+                const lines = tok.value.split('\n');
+                for (let n = 0; n < lines.length; n++) {
+                    const start = n === 0 ? tok.startChar : 0;
+                    const length = lines[n].replace(/\r$/, '').length;
+                    if (length === 0) { continue; }
+                    const range = new Range(
+                        new Position(tok.line + n, start),
+                        new Position(tok.line + n, start + length),
+                    );
+                    builder.push(range, tokenTypeName, []);
+                }
             }
         }
 

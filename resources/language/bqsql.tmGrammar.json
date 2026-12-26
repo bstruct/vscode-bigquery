@@ -15,6 +15,15 @@
           "include": "#line-comment"
         },
         {
+          "include": "#block-comment"
+        },
+        {
+          "include": "#string-triple-single-quote"
+        },
+        {
+          "include": "#string-triple-double-quote"
+        },
+        {
           "include": "#string-single-quote"
         },
         {
@@ -29,6 +38,33 @@
       "begin": "--",
       "end": "\\n",
       "name": "comment.line.double-dash"
+    },
+    "block-comment": {
+      "begin": "/\\*",
+      "end": "\\*/",
+      "name": "comment.block"
+    },
+    "string-triple-single-quote": {
+      "begin": "'''",
+      "end": "'''",
+      "name": "string.quote.triple",
+      "patterns": [
+        {
+          "name": "constant.character.escape.archsimc",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "string-triple-double-quote": {
+      "begin": "\"\"\"",
+      "end": "\"\"\"",
+      "name": "string.quote.triple",
+      "patterns": [
+        {
+          "name": "constant.character.escape.archsimc",
+          "match": "\\\\."
+        }
+      ]
     },
     "string-single-quote": {
       "begin": "'",
