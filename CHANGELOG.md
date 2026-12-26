@@ -4,6 +4,15 @@ All notable changes to the **BigQuery Data View** extension are documented here.
 
 ---
 
+## 0.6.1
+
+- **Fix** - Run Query could appear to do nothing after a window reload with a results panel left open (Issue #92). Closed panels are no longer reused, a panel that stopped responding is replaced, and restored panels without saved results show a message instead of staying on "Loading...".
+- **Fix** - Results could be lost when the panel page loaded slowly (e.g. Remote-SSH), because they were sent before the page was listening.
+- **Fix** - Restored results panels handled Copy / Open / Download actions twice.
+- **Fix** - When two queries run in the same panel, a slower older query no longer replaces the results of the newer one.
+- **Change** - Run Query now shows a message when there is no active SQL editor, when the panel can't be loaded, and when the panel was closed before the query was submitted (with an option to show the results without running the query again).
+- **Fix** - The Visualization tab reports that a query is still running instead of "No columns available".
+
 ## 0.6.0
 
 - **Fix** - Nested arrays (arrays inside arrays of structs, repeated records inside structs) now line up with their column headers. Inner-table cells carry explicit widths derived from the header columns, including cells that span several columns.

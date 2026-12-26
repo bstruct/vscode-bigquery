@@ -313,7 +313,7 @@ Run the command **`BigueryView: troubleshoot`** to open a dedicated panel with g
 - Listing projects when only dataset- or table-level permissions are available.
 - Resolving a Windows-specific credential caching issue (deleting `application_default_credentials.json` from the `gcloud` configuration folder).
 
-If the results panel does not open after running a query for the first time, restart VS Code.
+If the results panel does not load, close its tab and run the query again. A new panel is created.
 
 ---
 

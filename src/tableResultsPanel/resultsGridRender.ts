@@ -1,34 +1,48 @@
 import * as vscode from 'vscode';
 import { getExtensionUri } from '../extension';
 import { COMMAND_DOWNLOAD_CSV, COMMAND_DOWNLOAD_JSONL, COMMAND_SEND_PUBSUB } from '../extensionCommands';
-import { ResultsGridRenderRequestV2 } from './resultsGridRenderRequestV2';
+import { ResultsGridRenderRequestV2, ResultsGridRenderRequestV2Type } from './resultsGridRenderRequestV2';
 import { copyCellValueToClipboard, openCellValueInEditor } from './cellValue';
+
+//generous because over Remote-SSH the page resources are fetched from the remote
+const LOAD_TIMEOUT_MS = 30 * 1000;
 
 //https://github.com/microsoft/vscode-webview-ui-toolkit/blob/main/docs/getting-started.md
 
 export class ResultsGridRender {
 
-    private webViewPanel: vscode.WebviewPanel;
-    private diagnosticsAttached: boolean = false;
+    private readonly webViewPanel: vscode.WebviewPanel;
+    //panel properties can't be read after the panel is disposed, so the title is kept here
+    private readonly title: string;
+    private disposed: boolean = false;
+    private loaded: Promise<boolean> | undefined;
+    private currentRequest: number = 0;
 
     constructor(webViewPanel: vscode.WebviewPanel) {
         this.webViewPanel = webViewPanel;
-        this.attachDiagnostics();
+        this.title = webViewPanel.title;
+
+        webViewPanel.onDidDispose(() => {
+            this.disposed = true;
+            console.log(`[vscode-bigquery] results panel disposed title="${this.title}"`);
+        });
     }
 
-    private attachDiagnostics(): void {
-        if (this.diagnosticsAttached) {
-            return;
-        }
-        this.diagnosticsAttached = true;
+    public get isDisposed(): boolean {
+        return this.disposed;
+    }
 
-        this.webViewPanel.onDidChangeViewState(e => {
-            console.log(`[vscode-bigquery] results panel viewState title="${e.webviewPanel.title}" visible=${e.webviewPanel.visible} active=${e.webviewPanel.active}`);
-        });
+    /**
+     * Marks the start of a new request for this panel. Anything still in flight for
+     * a previous request (older query, restore after reload) is no longer current
+     * and must not overwrite the content.
+     */
+    public beginRequest(): number {
+        return ++this.currentRequest;
+    }
 
-        this.webViewPanel.onDidDispose(() => {
-            console.log(`[vscode-bigquery] results panel disposed title="${this.webViewPanel.title}"`);
-        });
+    public isCurrentRequest(request: number): boolean {
+        return this.currentRequest === request;
     }
 
     public static executeCommand(c: any) {
@@ -285,6 +299,7 @@ export class ResultsGridRender {
             const resp = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
             if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
             const body = await resp.json();
+            if (body.jobComplete === false) { throw new Error('the query is still running, try again when it finishes.'); }
             const fields = ((body.schema && body.schema.fields) || []).map(f => f.name);
             const rawRows = body.rows || [];
             const rows = rawRows.map(row => {
@@ -327,25 +342,46 @@ export class ResultsGridRender {
         function escHtml(s) {
             return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
         }
-
-        vscode.postMessage({command:'load_complete'});
     </script>
 </body>
 </html>`;
     }
 
-    public render1(): Promise<boolean> {
+    /**
+     * Loads the page into the panel, once.
+     * Resolves to false if the panel is closed, or doesn't load in time.
+     */
+    public render(): Promise<boolean> {
+        if (!this.loaded) {
+            this.loaded = this.load();
+        }
+        return this.loaded;
+    }
+
+    private load(): Promise<boolean> {
+        if (this.disposed) {
+            return Promise.resolve(false);
+        }
+
+        const webview = this.webViewPanel.webview;
         const extensionUri = getExtensionUri();
-        const gridJs = this.getUri(this.webViewPanel.webview, extensionUri, ['resources', 'grid.js']);
-        const gridCss = this.getUri(this.webViewPanel.webview, extensionUri, ['resources', 'grid.css']);
-        const chartGlobalJs = this.getUri(this.webViewPanel.webview, extensionUri, ['dist', 'chartGlobal.js']);
+        const gridJs = this.getUri(webview, extensionUri, ['resources', 'grid.js']);
+        const gridCss = this.getUri(webview, extensionUri, ['resources', 'grid.css']);
+        const chartGlobalJs = this.getUri(webview, extensionUri, ['dist', 'chartGlobal.js']);
 
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { reject(null); }, 10 * 1000);
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                console.log(`[vscode-bigquery] webview load timeout title="${this.title}"`);
+                resolve(false);
+            }, LOAD_TIMEOUT_MS);
 
-            this.webViewPanel.webview.onDidReceiveMessage(c => {
-                if ((c as any).command === 'load_complete') {
-                    console.log(`[vscode-bigquery] webview load_complete received title="${this.webViewPanel.title}"`);
+            this.webViewPanel.onDidDispose(() => {
+                clearTimeout(timer);
+                resolve(false);
+            });
+
+            webview.onDidReceiveMessage(c => {
+                if (c?.command === 'load_complete') {
                     clearTimeout(timer);
                     resolve(true);
                 } else {
@@ -353,29 +389,38 @@ export class ResultsGridRender {
                 }
             });
 
-            this.webViewPanel.webview.html = this.buildHtml(gridJs, gridCss, chartGlobalJs);
+            webview.html = this.buildHtml(gridJs, gridCss, chartGlobalJs);
         });
     }
 
-    public render2() {
-        const extensionUri = getExtensionUri();
-        const gridJs = this.getUri(this.webViewPanel.webview, extensionUri, ['resources', 'grid.js']);
-        const gridCss = this.getUri(this.webViewPanel.webview, extensionUri, ['resources', 'grid.css']);
-        const chartGlobalJs = this.getUri(this.webViewPanel.webview, extensionUri, ['dist', 'chartGlobal.js']);
-
-        this.webViewPanel.webview.onDidReceiveMessage(c => {
-            if ((c as any).command !== 'load_complete') {
-                ResultsGridRender.executeCommand(c);
-            } else {
-                console.log(`[vscode-bigquery] webview load_complete received (render2) title="${this.webViewPanel.title}"`);
-            }
-        });
-
-        this.webViewPanel.webview.html = this.buildHtml(gridJs, gridCss, chartGlobalJs);
+    /** Resolves to false when the message could not be delivered. */
+    public async postMessage(message: ResultsGridRenderRequestV2): Promise<boolean> {
+        if (this.disposed) {
+            return false;
+        }
+        const delivered = await this.webViewPanel.webview.postMessage(message);
+        console.log(`[vscode-bigquery] ${message.requestType} message delivered=${delivered} title="${this.title}"`);
+        return delivered;
     }
 
-    public postMessage(message: ResultsGridRenderRequestV2): Thenable<boolean> {
-        return this.webViewPanel.webview.postMessage(message);
+    public postClear(): Promise<boolean> {
+        return this.postMessage({
+            requestType: ResultsGridRenderRequestV2Type.clear,
+            projectId: null,
+            token: null,
+            job: null,
+            error: null
+        });
+    }
+
+    public postError(error: any): Promise<boolean> {
+        return this.postMessage({
+            requestType: ResultsGridRenderRequestV2Type.error,
+            projectId: null,
+            token: null,
+            job: null,
+            error: { message: error?.message || 'undefined message', reason: '' }
+        });
     }
 
     private getUri(webview: vscode.Webview, extensionUri: vscode.Uri, pathList: string[]) {
@@ -383,7 +428,15 @@ export class ResultsGridRender {
     }
 
     reveal(viewColumn?: vscode.ViewColumn, preserveFocus?: boolean): void {
-        this.webViewPanel.reveal(viewColumn, preserveFocus);
+        if (!this.disposed) {
+            this.webViewPanel.reveal(viewColumn, preserveFocus);
+        }
+    }
+
+    dispose(): void {
+        if (!this.disposed) {
+            this.webViewPanel.dispose();
+        }
     }
 
 }
