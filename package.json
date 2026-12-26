@@ -469,7 +469,7 @@
 		"compile-grid_render": "cd grid_render && wasm-pack build --release --target web",
 		"watch-tests": "tsc -p . -w --outDir out",
 		"pretest": "npm run compile-tests && npm run compile && npm run lint",
-		"lint": "eslint src --ext ts",
+		"lint": "eslint src",
 		"test": "node ./out/test/runTest.js",
 		"deploy": "vsce publish",
 		"package-dev": "vsce package --pre-release"

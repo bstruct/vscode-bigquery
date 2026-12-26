@@ -1,35 +1,77 @@
+name: test
+
 on:
   push:
     branches:
       - 'main'
   pull_request:
-    types: [opened,edited]
-    
+  workflow_dispatch:
+    inputs:
+      bigquery-tests:
+        description: 'Also run the tests against BigQuery (executes real queries, including INSERT and DELETE)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
 env:
-  GITHUB_NPM_TOKEN: ${{secrets.GITHUB_TOKEN}}
+  GITHUB_NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
-  build:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest] 
-    runs-on: ${{ matrix.os }}
+  # the wasm grid is the same on every platform, so it is built once
+  grid:
+    runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      uses: actions/checkout@v3
-    - run: echo '{test:1}' > ./dummy.json
-    - run: echo '${{secrets.BQ_SERVICE_ACCOUNT}}' > ./credentials.json
-    - name: 'Set up Cloud SDK'
-      uses: 'google-github-actions/setup-gcloud@v1'
-      if: runner.os != 'Linux'
-    - name: 'Use gcloud CLI'
-      run: 'gcloud info'
-    - name: Install Node.js
-      uses: actions/setup-node@v3
+    - uses: actions/checkout@v4
+    - name: Test the grid
+      run: cargo test
+      working-directory: grid_render
+    - name: Test the table renderer
+      run: cargo test --lib
+      working-directory: grid_render/website_component_table
+    - name: Install wasm-pack
+      run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+    - name: Build the grid
+      run: wasm-pack build --release --target web
+      working-directory: grid_render
+    - uses: actions/upload-artifact@v4
       with:
-        node-version: 16.x
+        name: grid-pkg
+        path: grid_render/pkg
+
+  extension:
+    needs: grid
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      BIGQUERY_TESTS: ${{ inputs.bigquery-tests && '1' || '' }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - uses: actions/download-artifact@v4
+      with:
+        name: grid-pkg
+        path: grid_render/pkg
     - run: npm install
-    - run: mkdir dist
+
+    - name: Set up the credentials for the BigQuery tests
+      if: inputs.bigquery-tests
+      shell: bash
+      env:
+        BQ_SERVICE_ACCOUNT: ${{ secrets.BQ_SERVICE_ACCOUNT }}
+      run: |
+        echo '{test:1}' > ./dummy.json
+        printf '%s' "$BQ_SERVICE_ACCOUNT" > ./credentials.json
+    - uses: google-github-actions/setup-gcloud@v2
+      if: inputs.bigquery-tests
+
     - run: xvfb-run -a npm test
       if: runner.os == 'Linux'
     - run: npm test
