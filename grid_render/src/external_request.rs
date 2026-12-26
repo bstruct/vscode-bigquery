@@ -22,6 +22,8 @@ pub struct ExternalRequest {
     pub dataset_id: Option<String>,
     #[serde(alias = "tableId")]
     pub table_id: Option<String>,
+    #[serde(alias = "pageSize")]
+    pub page_size: Option<usize>,
     pub job: Option<crate::bigquery::jobs::Job>,
     pub error: Option<ExternalRequestError>,
 }
@@ -39,7 +41,7 @@ impl ExternalRequest {
             dataset_id,
             table_id,
             token,
-        ))
+        ).with_page_size(self.page_size))
     }
 
     pub fn to_bq_script(&self, element_id: &str) -> Option<BigqueryScriptCustomElement> {
@@ -65,7 +67,7 @@ impl ExternalRequest {
             location,
             token,
             num_child_jobs,
-        ))
+        ).with_page_size(self.page_size))
     }
 }
 

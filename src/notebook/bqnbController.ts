@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { getBigQueryClient, COMMAND_DOWNLOAD_CSV, COMMAND_DOWNLOAD_JSONL, COMMAND_SEND_PUBSUB } from '../extensionCommands';
 import { copyCellValueToClipboard, openCellValueInEditor } from '../tableResultsPanel/cellValue';
+import { getPageSize } from '../tableResultsPanel/pageSize';
+import { getVariables, missingVariablesMessage, resolveQuery } from '../language/bqsqlVariables';
 
 export class BqnbController {
     private readonly controllerId = 'bqnb-controller';
@@ -142,11 +144,14 @@ export class BqnbController {
     }
 
     private async _doQueryExecution(cell: vscode.NotebookCell, execution: vscode.NotebookCellExecution): Promise<void> {
-        const queryText = cell.document.getText();
+        const query = resolveQuery(cell.document.getText(), getVariables(cell.notebook.uri));
+        if (query.missing.length > 0) {
+            throw new Error(missingVariablesMessage(query.missing));
+        }
         const bqClient = await getBigQueryClient();
 
         // Start the query job
-        const job = await bqClient.runQuery(queryText);
+        const job = await bqClient.runQuery(query.text);
         const jobWait: any = await job.promise();
 
         // We try to handle SCRIPT and straightforward executions here
@@ -192,6 +197,7 @@ export class BqnbController {
                     location,
                     token,
                     statementType,
+                    pageSize: getPageSize(),
                     jobMetadata: currentJob.metadata
                 };
 

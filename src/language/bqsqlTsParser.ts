@@ -142,29 +142,35 @@ export function tokenize(sql: string): Token[] {
 
         // ── backtick identifier  `…` ──
         if (ch === '`') {
+            const startLine = line;
             let value = '`';
             i++;
             while (i < sql.length && sql[i] !== '`') {
+                if (sql[i] === '\n') { line++; lineStart = i + 1; }
                 value += sql[i++];
             }
             value += '`';
             i++;
-            tokens.push({ type: 'backtick', value, line, startChar: colStart, endChar: colStart + value.length });
+            tokens.push({ type: 'backtick', value, line: startLine, startChar: colStart, endChar: colStart + value.length });
             continue;
         }
 
-        // ── single or double-quoted string ──
+        // ── string: single, double or triple-quoted (which can span several lines) ──
         if (ch === "'" || ch === '"') {
-            const quote = ch;
+            const startLine = line;
+            const quote = sql.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch;
             let value = quote;
-            i++;
-            while (i < sql.length && sql[i] !== quote) {
+            i += quote.length;
+            while (i < sql.length && !sql.startsWith(quote, i)) {
                 if (sql[i] === '\\') { value += sql[i++]; }   // escape
-                if (i < sql.length) { value += sql[i++]; }
+                if (i < sql.length) {
+                    if (sql[i] === '\n') { line++; lineStart = i + 1; }
+                    value += sql[i++];
+                }
             }
             value += quote;
-            i++;
-            tokens.push({ type: 'string', value, line, startChar: colStart, endChar: colStart + value.length });
+            i += quote.length;
+            tokens.push({ type: 'string', value, line: startLine, startChar: colStart, endChar: colStart + value.length });
             continue;
         }
 
@@ -181,8 +187,17 @@ export function tokenize(sql: string): Token[] {
         // ── identifier or keyword ──
         if (/[a-zA-Z_$]/.test(ch)) {
             let value = '';
-            while (i < sql.length && /[a-zA-Z0-9_$]/.test(sql[i])) {
-                value += sql[i++];
+            while (i < sql.length) {
+                // ${variable}, alone or as part of a name
+                const variable = sql[i] === '$' ? /^\$\{[\w.-]*\}/.exec(sql.substring(i, i + 200)) : null;
+                if (variable) {
+                    value += variable[0];
+                    i += variable[0].length;
+                } else if (/[a-zA-Z0-9_$]/.test(sql[i])) {
+                    value += sql[i++];
+                } else {
+                    break;
+                }
             }
             const type: TokenType = BQ_KEYWORDS.has(value.toUpperCase()) ? 'keyword' : 'identifier';
             tokens.push({ type, value, line, startChar: colStart, endChar: colStart + value.length });

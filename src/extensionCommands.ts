@@ -23,6 +23,7 @@ import { SendToPubsub } from './tableResultsPanel/sendToPubsub';
 // import { Job } from '@google-cloud/bigquery';
 import { ResultsGridRenderRequestV2, ResultsGridRenderRequestV2Type } from './tableResultsPanel/resultsGridRenderRequestV2';
 import { AuthenticationTreeItem, AuthenticationTreeItemType } from './activitybar/authenticationTreeItem';
+import { getVariables, missingVariablesMessage, resolveQuery, SETTING_VARIABLES } from './language/bqsqlVariables';
 import { Dataset, Table } from '@google-cloud/bigquery';
 
 export const COMMAND_RUN_QUERY = "vscode-bigquery.run-query";
@@ -89,6 +90,19 @@ const commandQuery = async function (local: any, queryType: RunQueryType) {
 
 	const queryText: string = (queryType === RunQueryType.query) ? textEditor.document.getText() ?? '' : textEditor.document.getText(textEditor.selection) ?? '';
 
+	const query = resolveQuery(queryText, getVariables(textEditor.document.uri));
+	if (query.missing.length > 0) {
+		const openSettings = 'Open settings';
+		//not awaited, otherwise the command would only finish when the notification is closed
+		vscode.window.showErrorMessage(`Bigquery: query not executed, ${missingVariablesMessage(query.missing)}`, openSettings)
+			.then(selection => {
+				if (selection === openSettings) {
+					vscode.commands.executeCommand('workbench.action.openSettings', SETTING_VARIABLES);
+				}
+			});
+		return;
+	}
+
 	const globalState: vscode.Memento = local.globalState;
 	const queryResultsWebviewMapping: Map<string, ResultsRender> = local.queryResultsWebviewMapping;
 
@@ -99,7 +113,7 @@ const commandQuery = async function (local: any, queryType: RunQueryType) {
 
 	QueryResultsMappingService.upsertQueryResultsMapping(globalState, uuid, textEditor, QueryResultsVisualizationType.table);
 
-	await runQuery(globalState, queryResultsWebviewMapping, uuid, activeTab.label, queryText);
+	await runQuery(globalState, queryResultsWebviewMapping, uuid, activeTab.label, query.text);
 
 };
 

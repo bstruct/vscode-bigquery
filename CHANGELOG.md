@@ -4,6 +4,14 @@ All notable changes to the **BigQuery Data View** extension are documented here.
 
 ---
 
+## 0.7.0
+
+- **New** - Variables in queries (Issue #69). Define them in the setting `vscode-bigquery.variables` and use them as `${name}` anywhere in a `.bqsql` file or notebook, including dataset and table names. They are also understood by the live diagnostics, column suggestions, `*` expansion and Format Document. A query with a variable that isn't defined is not executed.
+- **New** - Setting `vscode-bigquery.page-size` with the number of rows per page (1 to 1000, default 50) in query results, table previews and notebooks (Issue #40).
+- **Fix** - "Next page" no longer skips rows when BigQuery returns fewer rows than the page size, which happens with very large rows.
+- **Fix** - Triple-quoted strings (`"""` and `'''`) no longer break the syntax highlighting of the code that follows them (Issue #88).
+- **Fix** - Block comments (`/* */`) are now highlighted as comments.
+
 ## 0.6.1
 
 - **Fix** - Run Query could appear to do nothing after a window reload with a results panel left open (Issue #92). Closed panels are no longer reused, a panel that stopped responding is replaced, and restored panels without saved results show a message instead of staying on "Loading...".

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { getExtensionUri } from '../extension';
 import { COMMAND_DOWNLOAD_CSV, COMMAND_DOWNLOAD_JSONL, COMMAND_SEND_PUBSUB } from '../extensionCommands';
 import { ResultsGridRenderRequestV2, ResultsGridRenderRequestV2Type } from './resultsGridRenderRequestV2';
+import { getPageSize } from './pageSize';
 import { copyCellValueToClipboard, openCellValueInEditor } from './cellValue';
 
 //generous because over Remote-SSH the page resources are fetched from the remote
@@ -398,7 +399,7 @@ export class ResultsGridRender {
         if (this.disposed) {
             return false;
         }
-        const delivered = await this.webViewPanel.webview.postMessage(message);
+        const delivered = await this.webViewPanel.webview.postMessage({ ...message, pageSize: getPageSize() });
         console.log(`[vscode-bigquery] ${message.requestType} message delivered=${delivered} title="${this.title}"`);
         return delivered;
     }

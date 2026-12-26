@@ -240,7 +240,7 @@ export function activate(_ctx: RendererContext) {
                 bqQuery.setAttribute('location', payload.location || 'US');
                 bqQuery.setAttribute('token', payload.token || '');
                 bqQuery.setAttribute('statement_type', payload.statementType || 'SELECT');
-                bqQuery.setAttribute('page_size', '50');
+                bqQuery.setAttribute('page_size', String(payload.pageSize || 50));
                 bqQuery.setAttribute('page_start_index', '0');
                 gridContainer.appendChild(bqQuery);
                 setTimeout(() => { bqQuery.dispatchEvent(new Event('render_table')); }, 100);

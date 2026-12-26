@@ -28,6 +28,7 @@ pub(crate) struct BigqueryScriptCustomElement {
     token: String,
     jobs: Option<Vec<Job>>,
     num_child_jobs: Option<usize>,
+    page_size: Option<usize>,
 }
 
 impl BigqueryScriptCustomElement {
@@ -48,7 +49,13 @@ impl BigqueryScriptCustomElement {
             token,
             jobs: None,
             num_child_jobs: num_child_jobs,
+            page_size: None,
         }
+    }
+
+    pub(crate) fn with_page_size(mut self, page_size: Option<usize>) -> Self {
+        self.page_size = page_size;
+        self
     }
 
     pub(crate) fn from_element(element: &Element) -> BigqueryScriptCustomElement {
@@ -66,6 +73,7 @@ impl BigqueryScriptCustomElement {
             token: get_attribute(element, "token"),
             jobs: None,
             num_child_jobs: parse_to_usize(get_opt_attribute(element, "num_child_jobs")),
+            page_size: parse_to_usize(get_opt_attribute(element, "page_size")),
         }
     }
 
@@ -120,6 +128,7 @@ impl BigqueryScriptCustomElement {
                     token: self.token.clone(),
                     jobs: Some(jobs.clone()),
                     num_child_jobs,
+                    page_size: self.page_size,
                 };
             }
         };
@@ -133,6 +142,7 @@ impl BigqueryScriptCustomElement {
             token: self.token.clone(),
             jobs: Some(jobs.clone()),
             num_child_jobs: num_child_jobs,
+            page_size: self.page_size,
         }
     }
 
@@ -223,6 +233,11 @@ fn set_attributes(base_element: &BaseElement, bq_table: &BigqueryScriptCustomEle
         set_attribute(&element, "num_child_jobs", &num_child_jobs.to_string());
     } else {
         remove_attribute(&element, "num_child_jobs");
+    }
+    if let Some(page_size) = bq_table.page_size {
+        set_attribute(&element, "page_size", &page_size.to_string());
+    } else {
+        remove_attribute(&element, "page_size");
     }
 }
 
@@ -332,7 +347,7 @@ fn resolve_jobs(element: &BaseElement, script_element: &BigqueryScriptCustomElem
                     job_reference.location.clone(),
                     script_element.token.clone(),
                     child_job.get_statement_type(),
-                );
+                ).with_page_size(script_element.page_size);
 
                 let bq_query_element = job_body.append_base_child(&bq_query);
                 // Dispatch render_table to trigger the async query results fetch.

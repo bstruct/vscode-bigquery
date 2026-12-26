@@ -3,6 +3,7 @@ import { getBigQueryClient } from "../extensionCommands";
 import * as vscode from 'vscode';
 import { BigqueryJobErrorItem } from "../services/bigqueryJobError";
 import { getStatusBarInfo } from "../extension";
+import { getVariables, missingVariablesMessage, resolveQuery, SETTING_VARIABLES } from "./bqsqlVariables";
 
 export class BqsqlDiagnostics {
 
@@ -17,7 +18,31 @@ export class BqsqlDiagnostics {
 
         if (document.languageId !== 'bqsql') { return; }
 
-        const documentContent = document.getText();
+        const version = document.version;
+        const query = resolveQuery(document.getText(), getVariables(document.uri));
+
+        if (query.missing.length > 0) {
+            //the query can't be validated without the values
+            bqsqlDiagnostics.set(document.uri, query.missing.map(c => new vscode.Diagnostic(
+                new vscode.Range(document.positionAt(c.start), document.positionAt(c.end)),
+                missingVariablesMessage([c]),
+                vscode.DiagnosticSeverity.Error
+            )));
+            return;
+        }
+
+        const documentContent = query.text;
+        const lineOffsets = [0];
+        for (let i = documentContent.indexOf('\n'); i >= 0; i = documentContent.indexOf('\n', i + 1)) {
+            lineOffsets.push(i + 1);
+        }
+
+        /** BigQuery positions refer to the text with the variables already replaced. */
+        function toDocumentRange(line: number, start: number, end: number): vscode.Range {
+            const lineOffset = lineOffsets[Math.min(line, lineOffsets.length - 1)];
+            const [startOffset, endOffset] = query.toOriginalRange(lineOffset + start, lineOffset + end);
+            return new vscode.Range(document.positionAt(startOffset), document.positionAt(endOffset));
+        }
 
         /**
          * Map a BigQuery job error to a VS Code diagnostic, using the
@@ -26,7 +51,12 @@ export class BqsqlDiagnostics {
         function createDiagnostic(errorItem: BigqueryJobErrorItem): vscode.Diagnostic | null {
 
             if (errorItem.reason === 'notFound') {
-                return findMissingTableIdentifier(documentContent, errorItem);
+                const missingTable = findMissingTableIdentifier(documentContent, errorItem);
+                if (missingTable) {
+                    const { start, end } = missingTable.range;
+                    missingTable.range = toDocumentRange(start.line, start.character, end.character);
+                }
+                return missingTable;
             }
 
             // Try to extract `at [line:col]` from the error message
@@ -36,7 +66,7 @@ export class BqsqlDiagnostics {
                 const p1 = Number.parseInt(m[1]);  // 1-based line
                 const p2 = Number.parseInt(m[2]);  // 1-based column
                 return new vscode.Diagnostic(
-                    new vscode.Range(p1 - 1, p2 - 1, p1 - 1, p2 + 4),
+                    toDocumentRange(p1 - 1, p2 - 1, p2 + 4),
                     errorItem.message,
                     vscode.DiagnosticSeverity.Error
                 );
@@ -48,8 +78,11 @@ export class BqsqlDiagnostics {
         // Trigger query validation against BigQuery
         getBigQueryClient()
             .then(bqClient => {
-                bqClient.validateQuery(document.getText())
+                bqClient.validateQuery(documentContent)
                     .then(response => {
+                        //a more recent version of the document is being validated
+                        if (document.version !== version) { return; }
+
                         const diagnostics: vscode.Diagnostic[] = [];
 
                         const totalBytesProcessed = response[0];
@@ -94,6 +127,15 @@ export class BqsqlDiagnostics {
 
         context.subscriptions.push(
             vscode.workspace.onDidChangeTextDocument(e => BqsqlDiagnostics.refreshDiagnostics(e.document, diagnosticsCollection))
+        );
+
+        context.subscriptions.push(
+            vscode.workspace.onDidChangeConfiguration(e => {
+                const document = vscode.window.activeTextEditor?.document;
+                if (document?.languageId === 'bqsql' && e.affectsConfiguration(SETTING_VARIABLES)) {
+                    BqsqlDiagnostics.refreshDiagnostics(document, diagnosticsCollection);
+                }
+            })
         );
 
         context.subscriptions.push(

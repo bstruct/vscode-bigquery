@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { format, KeywordCase } from 'sql-formatter';
+import { withVariablesAsIdentifiers } from './bqsqlVariables';
 
 /**
  * "Format Document" / "Format Selection" for `.bqsql` files, backed by
@@ -41,7 +42,7 @@ export class BqsqlFormattingProvider
 
         let formatted: string;
         try {
-            formatted = format(original, {
+            formatted = withVariablesAsIdentifiers(original, sql => format(sql, {
                 language: 'bigquery',
                 tabWidth: options.tabSize,
                 useTabs: !options.insertSpaces,
@@ -49,7 +50,7 @@ export class BqsqlFormattingProvider
                 dataTypeCase: keywordCase,
                 functionCase: keywordCase,
                 linesBetweenQueries: 2,
-            });
+            }));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             vscode.window.showWarningMessage(`BigQuery SQL: could not format the document. ${message}`);
