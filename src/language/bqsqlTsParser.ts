@@ -187,8 +187,17 @@ export function tokenize(sql: string): Token[] {
         // ── identifier or keyword ──
         if (/[a-zA-Z_$]/.test(ch)) {
             let value = '';
-            while (i < sql.length && /[a-zA-Z0-9_$]/.test(sql[i])) {
-                value += sql[i++];
+            while (i < sql.length) {
+                // ${variable}, alone or as part of a name
+                const variable = sql[i] === '$' ? /^\$\{[\w.-]*\}/.exec(sql.substring(i, i + 200)) : null;
+                if (variable) {
+                    value += variable[0];
+                    i += variable[0].length;
+                } else if (/[a-zA-Z0-9_$]/.test(sql[i])) {
+                    value += sql[i++];
+                } else {
+                    break;
+                }
             }
             const type: TokenType = BQ_KEYWORDS.has(value.toUpperCase()) ? 'keyword' : 'identifier';
             tokens.push({ type, value, line, startChar: colStart, endChar: colStart + value.length });

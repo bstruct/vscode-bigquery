@@ -1,7 +1,7 @@
 use super::{
     base_element_trait::BaseElementTrait,
     bq_common_custom_element::{
-        get_opt_num_attribute, handle_page_nav_event,
+        get_opt_num_attribute, DEFAULT_PAGE_SIZE, handle_page_nav_event,
         set_attribute, set_optional_attribute,
     },
     custom_element_definition::CustomElementDefinition,
@@ -56,12 +56,17 @@ impl BigqueryTableCustomElement {
             token,
 
             page_start_index: 0,
-            page_size: 50,
+            page_size: DEFAULT_PAGE_SIZE,
             rows_in_page: None,
             rows_total: None,
 
             table_builder: None,
         }
+    }
+
+    pub(crate) fn with_page_size(mut self, page_size: Option<usize>) -> Self {
+        self.page_size = page_size.filter(|p| *p > 0).unwrap_or(DEFAULT_PAGE_SIZE);
+        self
     }
 
     pub(crate) fn to_data_table_controls(&self) -> DataTableControls {
@@ -217,7 +222,7 @@ impl BigqueryTableCustomElement {
             None => return false,
         };
         let start_index = get_opt_num_attribute(element, PAGE_START_INDEX_ATT).unwrap_or(1);
-        let page_size = get_opt_num_attribute(element, PAGE_SIZE_ATT).unwrap_or(50);
+        let page_size = get_opt_num_attribute(element, PAGE_SIZE_ATT).unwrap_or(DEFAULT_PAGE_SIZE);
 
         let new_value = if start_index > page_size {
             start_index - page_size
@@ -248,7 +253,12 @@ impl BigqueryTableCustomElement {
         };
 
         let start_index = get_opt_num_attribute(element, PAGE_START_INDEX_ATT).unwrap_or(1);
-        let page_size = get_opt_num_attribute(element, PAGE_SIZE_ATT).unwrap_or(50);
+        // BigQuery returns fewer rows than requested when they are large, so advance
+        // by what is on screen, otherwise rows would be skipped.
+        let page_size = get_opt_num_attribute(element, ROWS_IN_PAGE_ATT)
+            .filter(|rows| *rows > 0)
+            .or_else(|| get_opt_num_attribute(element, PAGE_SIZE_ATT))
+            .unwrap_or(DEFAULT_PAGE_SIZE);
 
         let new_value = if start_index + page_size > rows_total {
             start_index
@@ -273,7 +283,7 @@ impl BigqueryTableCustomElement {
             Some(e) => e,
             None => return false,
         };
-        let page_size = get_opt_num_attribute(element, PAGE_SIZE_ATT).unwrap_or(50);
+        let page_size = get_opt_num_attribute(element, PAGE_SIZE_ATT).unwrap_or(DEFAULT_PAGE_SIZE);
         let rows_total = get_opt_num_attribute(element, ROWS_TOTAL_ATT).unwrap_or(0);
 
         let new_value = if page_size > rows_total {

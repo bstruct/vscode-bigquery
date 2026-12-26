@@ -1,3 +1,5 @@
+import * as vscode from "vscode";
+import { getVariables, resolveTableName } from "../language/bqsqlVariables";
 import { getBigQueryClient } from "../extensionCommands";
 import { BqsqlDocumentItem } from "../language/bqsqlDocument";
 import { Authentication } from "./authentication";
@@ -54,7 +56,10 @@ export class BigqueryTableSchemaService {
      * default project when the project part is absent.
      */
     private resolveFullName(fullName: string): [string, string, string] | null {
-        const parts = fullName.replace(/`/g, '').split('.');
+        const name = resolveTableName(fullName.replace(/`/g, ''), getVariables(vscode.window.activeTextEditor?.document.uri));
+        if (name === undefined) { return null; }
+
+        const parts = name.split('.');
         let projectId: string | null = null;
         let datasetName: string | null = null;
         let tableName: string | null = null;

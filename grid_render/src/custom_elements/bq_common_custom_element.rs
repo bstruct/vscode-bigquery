@@ -3,6 +3,9 @@ use web_sys::Element;
 
 use crate::parse_to_usize;
 
+/// Rows per page when the host does not ask for a specific size.
+pub(super) const DEFAULT_PAGE_SIZE: usize = 50;
+
 pub(crate) fn get_attribute(element: &Element, attribute_name: &str) -> String {
     element.get_attribute(attribute_name).unwrap_or_else(|| {
         web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&format!(

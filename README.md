@@ -115,6 +115,38 @@ Both actions are also available as buttons in the editor title bar.
 
 Multi-statement scripts are fully supported — child jobs are resolved automatically.
 
+### Variables
+
+Use `${name}` for the parts of a query that change between environments, including project, dataset and table names:
+
+```sql
+SELECT *
+FROM `${project}.${dataset}.orders`
+WHERE status = '${status}'
+LIMIT ${max_rows}
+```
+
+Define the values in the setting `vscode-bigquery.variables`. In `.vscode/settings.json` they apply to that workspace only, and can be shared with the repository:
+
+```json
+{
+    "vscode-bigquery.variables": {
+        "project": "my-project",
+        "dataset": "sales_dev",
+        "status": "OPEN",
+        "max_rows": 100
+    }
+}
+```
+
+- The text is replaced as is before the query is sent to BigQuery, so add quotes in the query when the value is a string.
+- Typing `${` suggests the variables available.
+- Variables work in `.bqsql` files and notebooks, and are understood by the live diagnostics, column suggestions and **Format Document**.
+- A variable that isn't defined is underlined and the query is not executed. Inside a quoted string, an unknown `${name}` is kept as text.
+- Comments and triple-quoted strings are never changed, because `${name}` has its own meaning in JavaScript UDFs.
+
+> **Note:** don't use variables for values that come from someone you don't trust, nor for passwords. They are plain text replacements and the settings file is not encrypted.
+
 ### Live diagnostics
 
 Every change in the editor triggers a [dry-run](https://cloud.google.com/bigquery/docs/dry-run-queries) validation against BigQuery:
@@ -135,7 +167,9 @@ Query results open in a panel with **three tabs**:
 
 ### Results
 
-A high-performance data grid powered by a custom Rust/WASM renderer. The grid supports pagination and an integrated find widget.
+A high-performance data grid powered by a custom Rust/WASM renderer. The grid supports pagination and an integrated find widget. The number of rows per page is defined in the setting `vscode-bigquery.page-size`, and changes are applied the next time a query is executed or a table is opened.
+
+Hover a cell whose text doesn't fit to **Copy** the full value or **Open** it in a new editor tab.
 
 From the results grid you can:
 - **Download CSV** — export all rows to a `.csv` file.
@@ -178,6 +212,10 @@ The following editor features are available in `.bqsql` files:
 |---------|-------------|
 | **Syntax highlighting** | TextMate grammar with semantic token enhancements for keywords, numbers, strings, operators, identifiers, and comments. |
 | **Code completion** | Context-aware suggestions: column names (from live BigQuery schemas), SQL functions, keywords. Dot-trigger (`alias.`) provides columns for the referenced table. Multi-table queries show qualified `alias.column` completions. CTE columns are resolved locally without API calls. |
+| **Expand `*`** | Typing `*` or `alias.*` in a SELECT list offers to replace it with the list of columns. Accept with `Tab` or `Enter`. |
+| **Suggestions on new line** | Pressing `Enter` in a SELECT list opens the column suggestions (setting `vscode-bigquery.suggest-on-new-line`). |
+| **Formatting** | **Format Document** and **Format Selection**, with configurable keyword case (setting `vscode-bigquery.format.keyword-case`). |
+| **Variables** | `${name}` replaced with values from the settings, see [Variables](#variables). |
 | **Diagnostics** | Real-time dry-run error highlighting with bytes-processed estimates in the status bar. |
 | **Snippets** | Registered for the `bqsql` language. |
 | **Bracket matching & folding** | Auto-closing pairs, comment toggling, and code folding. |
@@ -280,6 +318,10 @@ Configure the extension via VS Code settings (`Preferences: Open Settings`) or t
 | `vscode-bigquery.projects` | `array` | `[]` | Additional project IDs to list when only dataset-level permissions exist. |
 | `vscode-bigquery.tables` | `array` | `[]` | Fully-qualified table IDs (`project.dataset.table`) to list when only table-level permissions exist. |
 | `vscode-bigquery.my-jobs-only` | `boolean` | `true` | Show only your own jobs in the Jobs panel. |
+| `vscode-bigquery.page-size` | `integer` | `50` | Rows per page in query results, table previews and notebooks (1 to 1000). |
+| `vscode-bigquery.variables` | `object` | `{}` | Values for `${name}` in queries, see [Variables](#variables). |
+| `vscode-bigquery.format.keyword-case` | `string` | `upper` | Case of keywords, data types and functions in **Format Document**: `upper`, `lower` or `preserve`. |
+| `vscode-bigquery.suggest-on-new-line` | `boolean` | `true` | Open the column suggestions after pressing `Enter` in a SELECT list. |
 
 <img src="documentation/settings_file.png" alt="settings JSON" width="600"/>
 

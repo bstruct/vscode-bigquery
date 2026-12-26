@@ -7,6 +7,7 @@ import * as commands from './extensionCommands';
 import { WebviewViewProvider } from './tableResultsPanel/webviewViewProvider';
 import { BqsqlCompletionItemProvider } from './language/bqsqlCompletionItemProvider';
 import { BqsqlFormattingProvider } from './language/bqsqlFormattingProvider';
+import { BqsqlVariablesCompletionItemProvider } from './language/bqsqlVariables';
 import { registerBqsqlAutoSuggest } from './language/bqsqlAutoSuggest';
 import { BqsqlDocumentSemanticTokensProvider } from './language/bqsqlDocumentSemanticTokensProvider';
 import { BqsqlInlayHintsProvider } from './language/bqsqlInlayHintsProvider';
@@ -390,6 +391,14 @@ export function activate(context: ExtensionContext) {
 			new BqsqlCompletionItemProvider(),
 			'.',  // trigger column completions on dot
 			'*'   // offer to expand "*" into the column list
+		)
+	);
+
+	context.subscriptions.push(
+		vscode.languages.registerCompletionItemProvider(
+			{ language: 'bqsql' },
+			new BqsqlVariablesCompletionItemProvider(),
+			'{'   // ${variables}
 		)
 	);
 

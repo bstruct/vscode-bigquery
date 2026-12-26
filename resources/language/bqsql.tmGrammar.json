@@ -31,6 +31,9 @@
         },
         {
           "include": "#table-name"
+        },
+        {
+          "include": "#variable"
         }
       ]
     },
@@ -38,6 +41,10 @@
       "begin": "--",
       "end": "\\n",
       "name": "comment.line.double-dash"
+    },
+    "variable": {
+      "match": "\\$\\{[A-Za-z_][\\w.-]*\\}",
+      "name": "variable.other.bqsql"
     },
     "block-comment": {
       "begin": "/\\*",
@@ -91,7 +98,12 @@
     "table-name": {
       "begin": "`",
       "end": "`",
-      "name": "string.identity"
+      "name": "string.identity",
+      "patterns": [
+        {
+          "include": "#variable"
+        }
+      ]
     },
     "functions": {
       "patterns": [
