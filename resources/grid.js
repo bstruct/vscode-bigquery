@@ -41,3 +41,6 @@ function setState(str){
 }
 
 document.setState = setState;
+
+// only now messages sent by the extension are guaranteed to be received
+vscode.postMessage({ command: 'load_complete' });

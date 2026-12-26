@@ -80,12 +80,10 @@ const commandQuery = async function (local: any, queryType: RunQueryType) {
 
 	const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
 
-	if (activeTab === undefined) {
-		return;
-	}
-
 	const textEditor = vscode.window.activeTextEditor;
-	if (textEditor === undefined) {
+
+	if (activeTab === undefined || textEditor === undefined) {
+		vscode.window.showWarningMessage('Bigquery: no active SQL editor. Click inside the query you want to run and try again.');
 		return;
 	}
 
@@ -105,9 +103,12 @@ const commandQuery = async function (local: any, queryType: RunQueryType) {
 
 };
 
-const runQuery = async function (globalState: vscode.Memento, queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, mainLabel: string, queryText: string): Promise<number> {
+const createQueryResultsPanel = async function (globalState: vscode.Memento, queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, label: string): Promise<ResultsGridRender> {
 
-	// const queryResponse = getBigQueryClient().runQuery(queryText);
+	//tabs left from a previous session that vscode didn't restore yet, or that stopped responding
+	const staleTabs = vscode.window.tabGroups.all
+		.flatMap(c => c.tabs)
+		.filter(c => (c.input as any)?.viewType?.endsWith(QUERY_RESULTS_VIEW_TYPE) && c.label.endsWith(`| ${uuid}`));
 
 	let performLock = false;
 	if (vscode.window.tabGroups.all.filter(c => c.viewColumn === vscode.ViewColumn.Two).length === 0) {
@@ -115,88 +116,113 @@ const runQuery = async function (globalState: vscode.Memento, queryResultsWebvie
 		performLock = true;
 	}
 
+	const panel = vscode.window.createWebviewPanel(
+		QUERY_RESULTS_VIEW_TYPE,
+		label,
+		{ viewColumn: vscode.ViewColumn.Two, preserveFocus: true },
+		{ enableFindWidget: true, enableScripts: true, retainContextWhenHidden: true }
+	);
+	const resultsGridRender = new ResultsGridRender(panel);
+	QueryResultsMappingService.registerResultsGridRender(globalState, queryResultsWebviewMapping, uuid, panel, resultsGridRender);
+
+	//lock the tab group in vscode.ViewColumn.Two
+	if (performLock) {
+		panel.reveal(undefined, false);
+		await vscode.commands.executeCommand('workbench.action.lockEditorGroup');
+		await vscode.commands.executeCommand("workbench.action.focusPreviousGroup");
+	}
+
+	if (staleTabs.length > 0) {
+		try {
+			await vscode.window.tabGroups.close(staleTabs, true);
+		} catch (error) {
+			console.log('[vscode-bigquery] stale results tabs not closed', error);
+		}
+	}
+
+	if (!await resultsGridRender.render()) {
+		const closedByUser = resultsGridRender.isDisposed;
+		resultsGridRender.dispose();
+		throw new Error(closedByUser ? 'the results panel was closed before it finished loading.' : 'the results panel did not load. Try again.');
+	}
+
+	return resultsGridRender;
+};
+
+const runQuery = async function (globalState: vscode.Memento, queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, mainLabel: string, queryText: string): Promise<number> {
+
 	const label = `Visualization: ${mainLabel} | ${uuid}`;
 
 	let resultsGridRender = QueryResultsMappingService.getQueryResultsMappingResultsGridRender(queryResultsWebviewMapping, uuid);
-
-	if (resultsGridRender) {
-
-		resultsGridRender.reveal(undefined, true);
-
-	} else {
-
-		const panel = vscode.window.createWebviewPanel(
-			QUERY_RESULTS_VIEW_TYPE,
-			label,
-			{ viewColumn: vscode.ViewColumn.Two, preserveFocus: true },
-			{ enableFindWidget: true, enableScripts: true, retainContextWhenHidden: true }
-		);
-		resultsGridRender = new ResultsGridRender(panel);
-
-		//lock the tab group in vscode.ViewColumn.Two
-		if (performLock) {
-			panel.reveal(undefined, false);
-			await vscode.commands.executeCommand('workbench.action.lockEditorGroup');
-			await vscode.commands.executeCommand("workbench.action.focusPreviousGroup");
-		}
-
-		await resultsGridRender.render1();
-
-		QueryResultsMappingService.updateQueryResultsMappingWebviewPanel(queryResultsWebviewMapping, uuid, resultsGridRender);
-
-		//action when panel is closed
-		panel.onDidDispose(e => {
-			QueryResultsMappingService.deleteQueryResultsMapping(globalState, uuid);
-		});
-	}
+	let request = 0;
 
 	try {
-		let _postMessageResult1 = await resultsGridRender.postMessage({
-			requestType: ResultsGridRenderRequestV2Type.clear.toString(),
-			projectId: null,
-			token: null,
-			job: null,
-			error: null
-		} as ResultsGridRenderRequestV2);
-		console.log(`[vscode-bigquery] query results clear message delivered=${_postMessageResult1} uuid=${uuid}`);
+		if (resultsGridRender) {
+			request = resultsGridRender.beginRequest();
+			resultsGridRender.reveal(undefined, true);
+		}
 
+		//the "clear" message also confirms that an existing panel is still able to receive results
+		if (!resultsGridRender || !await resultsGridRender.render() || !await resultsGridRender.postClear()) {
+			resultsGridRender = await createQueryResultsPanel(globalState, queryResultsWebviewMapping, uuid, label);
+			request = resultsGridRender.beginRequest();
+			await resultsGridRender.postClear();
+		}
+	} catch (error) {
+		vscode.window.showErrorMessage(`Bigquery: query not executed, ${(error as any)?.message || error}`);
+		return 0;
+	}
+
+	let message: ResultsGridRenderRequestV2;
+	try {
 		const bqClient = await getBigQueryClient();
 		const projectId = await bqClient.getProjectId();
-		// console.log('projectId:', projectId);
 		const token = await bqClient.getToken();
-		// console.log('token:', token);
 		const job = await bqClient.runQuery(queryText);
 
-		// const jobReferences = job.map(c => { return { jobId: c.id, projectId: c.projectId, location: c.location } as JobReference; });
-
-		let _postMessageResult2 = await resultsGridRender.postMessage({
-			requestType: ResultsGridRenderRequestV2Type.executeQuery.toString(),
+		message = {
+			requestType: ResultsGridRenderRequestV2Type.executeQuery,
 			projectId: projectId,
 			token: token,
 			job: job.metadata,
 			error: null
-		} as ResultsGridRenderRequestV2);
-		console.log(`[vscode-bigquery] query results execute_query message delivered=${_postMessageResult2} uuid=${uuid}`);
-
-	} catch (errorx) {
-		// resultsGridRender.renderException(error);
-		const error =
-		{
-			message: (errorx as any).message || 'undefined message',
-			reason: ''
 		};
+	} catch (error) {
+		if (resultsGridRender.isCurrentRequest(request) && !await resultsGridRender.postError(error)) {
+			vscode.window.showErrorMessage(`Bigquery: ${(error as any)?.message || error}`);
+		}
+		return 0;
+	}
 
-		let _postMessageResult3 = await resultsGridRender.postMessage({
-			requestType: ResultsGridRenderRequestV2Type.error.toString(),
-			projectId: null,
-			token: null,
-			job: null,
-			error: error
-		} as ResultsGridRenderRequestV2);
-		console.log(`[vscode-bigquery] query results error message delivered=${_postMessageResult3} uuid=${uuid}`);
+	//a more recent query is using the panel
+	if (!resultsGridRender.isCurrentRequest(request)) {
+		return 0;
+	}
+
+	if (!await resultsGridRender.postMessage(message)) {
+		//not awaited, otherwise the command would only finish when the notification is closed
+		showUndeliveredResults(globalState, queryResultsWebviewMapping, uuid, label, message);
 	}
 
 	return 0;
+};
+
+/** The query was submitted but its panel is gone. Shows the same job in a new panel, without executing it again. */
+const showUndeliveredResults = async function (globalState: vscode.Memento, queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, label: string, message: ResultsGridRenderRequestV2): Promise<void> {
+
+	const showResults = 'Show results';
+	const selection = await vscode.window.showWarningMessage('Bigquery: the query was submitted, but its results panel was closed.', showResults);
+	if (selection !== showResults) {
+		return;
+	}
+
+	try {
+		const resultsGridRender = await createQueryResultsPanel(globalState, queryResultsWebviewMapping, uuid, label);
+		resultsGridRender.beginRequest();
+		await resultsGridRender.postMessage(message);
+	} catch (error) {
+		vscode.window.showErrorMessage(`Bigquery: ${(error as any)?.message || error}`);
+	}
 };
 
 export const commandUserLogin = function (...args: any[]) {
@@ -412,7 +438,12 @@ export const commandViewTable = async function (...args: any[]) {
 
 			const resultsGridRender = new ResultsGridRender(panel);
 
-			await resultsGridRender.render1();
+			if (!await resultsGridRender.render()) {
+				if (!resultsGridRender.isDisposed) {
+					vscode.window.showErrorMessage(`Bigquery: the panel for ${title} did not load. Close it and try again.`);
+				}
+				return;
+			}
 
 			// 	const request = {
 			// 		tableReference: { projectId: item.projectId, datasetId: item.datasetId, tableId: item.tableId } as TableReference,

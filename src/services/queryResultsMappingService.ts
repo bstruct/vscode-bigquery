@@ -139,6 +139,27 @@ export class QueryResultsMappingService {
         }
     }
 
+    /** Tracks the panel for as long as it is open. */
+    static registerResultsGridRender(globalState: vscode.Memento, queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, panel: vscode.WebviewPanel, resultsGridRender: ResultsGridRender) {
+
+        QueryResultsMappingService.updateQueryResultsMappingWebviewPanel(queryResultsWebviewMapping, uuid, resultsGridRender);
+
+        //action when panel is closed
+        panel.onDidDispose(() => {
+            const mapping = queryResultsWebviewMapping.get(uuid);
+            //the panel may have been replaced by another one with the same uuid
+            if (mapping?.resultsGridRender !== resultsGridRender) {
+                return;
+            }
+            if (mapping.resultsChartRender) {
+                queryResultsWebviewMapping.set(uuid, { resultsGridRender: undefined, resultsChartRender: mapping.resultsChartRender });
+            } else {
+                queryResultsWebviewMapping.delete(uuid);
+            }
+            QueryResultsMappingService.deleteQueryResultsMapping(globalState, uuid);
+        });
+    }
+
     static updateQueryResultsChartMappingWebviewPanel(queryResultsWebviewMapping: Map<string, ResultsRender>, uuid: string, resultsChartRender: ResultsChartRender) {
         if (queryResultsWebviewMapping) {
             const mapping = queryResultsWebviewMapping.get(uuid);
